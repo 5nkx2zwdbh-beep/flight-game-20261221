@@ -9,7 +9,8 @@
 // headless-Chromium renders of the title, the ring chase, the
 // runway homecoming and the out-of-light screen, viewed before
 // entry. Local run: MAKEFUN_OUTPUT_DIR=out node main.ts
-// Hand-written 2026-12-21.
+// Hand-written 2026-12-21. Revised once by hand: rings shrunk
+// and spaced after the first screenshots came out too clustered.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
