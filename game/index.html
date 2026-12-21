@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canyon Dawn Patrol</title>
+<style>
+  body { margin: 0; background: #1a0f14; display: grid; place-items: center; min-height: 100vh; }
+  canvas { width: min(96vw, 960px); aspect-ratio: 16 / 9; border-radius: 10px;
+           box-shadow: 0 18px 60px rgba(0,0,0,.55); background: #f7b267; }
+</style>
+</head>
+<body>
+<canvas id="sky" width="960" height="540"></canvas>
+<script>
+"use strict";
+// Canyon Dawn Patrol: an original chase-view flight game.
+// Steer with arrow keys / A,D and climb or dive with up/down;
+// W/S works the throttle, and the mouse can steer too. Thread
+// eight gold rings over the canyon river before the timer ends,
+// then line up on the lit runway. Hand-written 2026-12-21.
+const cv = document.getElementById("sky");
+const ctx = cv.getContext("2d");
+const W = 960, H = 540;
+const shot = new URLSearchParams(location.search).get("shot");
+
+const plane = { x: 0, y: 0, bank: 0, speed: 118, alt: 2400, heading: 42 };
+let mode = "title";           // title | play | win | lose
+let rings = [], taken = 0, timeLeft = 90, frame = 0, flash = "";
+const keys = {};
+let mouse = null;
+
+function newRings() {
+  rings = [];
+  for (let i = 0; i < 8; i++) {
+    rings.push({ x: Math.sin(i * 1.7) * 0.55, y: Math.cos(i * 2.3) * 0.35,
+                 z: 0.3 + i * 0.14, done: false });
+  }
+}
+function reset() {
+  plane.x = 0; plane.y = 0; plane.bank = 0;
+  plane.speed = 118; plane.alt = 2400; plane.heading = 42;
+  taken = 0; timeLeft = 90; flash = "";
+  newRings();
+}
+reset();
+if (shot === "play") { mode = "play"; taken = 3; rings[0].done = rings[1].done = rings[2].done = true; for (const r of rings) r.z -= 0.42; }
+if (shot === "win") { mode = "win"; taken = 8; }
+if (shot === "lose") { mode = "lose"; taken = 5; timeLeft = 0; }
+
+addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === " " || e.key === "Enter") {
+    if (mode !== "play") { reset(); mode = "play"; }
+  }
+  if (e.key.startsWith("Arrow")) e.preventDefault();
+});
+addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+cv.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect();
+  mouse = { x: (e.clientX - r.left) / r.width * 2 - 1,
+            y: (e.clientY - r.top) / r.height * 2 - 1 };
+});
+cv.addEventListener("click", () => { if (mode !== "play") { reset(); mode = "play"; } });
+
+function step(dt) {
+  frame++;
+  if (mode !== "play") return;
+  let steer = 0, climb = 0;
+  if (keys["arrowleft"] || keys["a"]) steer -= 1;
+  if (keys["arrowright"] || keys["d"]) steer += 1;
+  if (keys["arrowup"]) climb += 1;
+  if (keys["arrowdown"]) climb -= 1;
+  if (mouse && !steer && !climb) {
+    steer = Math.max(-1, Math.min(1, mouse.x * 1.4));
+    climb = Math.max(-1, Math.min(1, -mouse.y * 1.2));
+  }
+  plane.x = Math.max(-0.85, Math.min(0.85, plane.x + steer * dt * 0.9));
+  plane.y = Math.max(-0.6, Math.min(0.6, plane.y + climb * dt * 0.7));
+  plane.bank += ((steer * 0.55) - plane.bank) * Math.min(1, dt * 6);
+  plane.heading = (42 + plane.x * 28 + 360) % 360;
+  plane.alt = Math.max(900, Math.min(4200, plane.alt + climb * dt * 420));
+  if (keys["w"]) plane.speed = Math.min(210, plane.speed + dt * 55);
+  if (keys["s"]) plane.speed = Math.max(70, plane.speed - dt * 55);
+  timeLeft -= dt;
+  const rush = dt * plane.speed / 900;
+  for (const ring of rings) {
+    if (ring.done) continue;
+    ring.z -= rush;
+    if (ring.z <= 0.02) {
+      const dx = ring.x - plane.x, dy = ring.y - plane.y;
+      if (dx * dx + dy * dy < 0.09) {
+        ring.done = true; taken++; flash = "Ring " + taken + " of 8";
+      } else {
+        ring.z = 0.95; flash = "Missed — it swings round again";
+      }
+    }
+  }
+  if (taken >= 8) mode = "win";
+  else if (timeLeft <= 0) { timeLeft = 0; mode = "lose"; }
+}
+
+function sky() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#35507a"); g.addColorStop(0.45, "#e8836b");
+  g.addColorStop(0.72, "#f7b267"); g.addColorStop(1, "#f4845f");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // low sun with a soft halo
+  const sunX = W * 0.68, sunY = H * 0.34;
+  const halo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 150);
+  halo.addColorStop(0, "rgba(255,236,190,.95)");
+  halo.addColorStop(1, "rgba(255,236,190,0)");
+  ctx.fillStyle = halo; ctx.fillRect(sunX - 160, sunY - 160, 320, 320);
+  ctx.fillStyle = "#fff3cf";
+  ctx.beginPath(); ctx.arc(sunX, sunY, 34, 0, 7); ctx.fill();
+  // drifting dawn clouds
+  ctx.fillStyle = "rgba(255,214,190,.75)";
+  for (let i = 0; i < 6; i++) {
+    const cx = ((i * 211 + frame * (0.25 + i * 0.05)) % (W + 240)) - 120;
+    const cy = 52 + i * 34;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 74, 15, 0, 0, 7);
+    ctx.ellipse(cx + 44, cy + 6, 52, 12, 0, 0, 7);
+    ctx.fill();
+  }
+}
+
+function terrain() {
+  const horizon = H * 0.58;
+  // distant mesas
+  ctx.fillStyle = "#9c4a4a";
+  for (const [mx, mw, mh] of [[40, 260, 74], [330, 200, 52], [640, 300, 88]]) {
+    ctx.beginPath();
+    ctx.moveTo(mx, horizon); ctx.lineTo(mx + 34, horizon - mh);
+    ctx.lineTo(mx + mw - 34, horizon - mh); ctx.lineTo(mx + mw, horizon);
+    ctx.closePath(); ctx.fill();
+  }
+  // canyon floor and the river bending through it
+  ctx.fillStyle = "#b45a3c"; ctx.fillRect(0, horizon, W, H - horizon);
+  ctx.strokeStyle = "#7fc8bc"; ctx.lineWidth = 26; ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    const x = W / 2 + Math.sin(t * 5.2 + frame * 0.004) * 190 * t - plane.x * 130 * t;
+    const y = horizon + t * t * (H - horizon);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  // canyon walls rushing past on both sides
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const t = ((i / 7) + (frame * plane.speed / 26000)) % 1;
+      const y = horizon + t * t * (H - horizon + 90);
+      const wdt = 40 + t * 300;
+      const x = side < 0 ? -wdt * 0.25 - plane.x * 90 * t
+                         : W - wdt * 0.75 - plane.x * 90 * t;
+      ctx.fillStyle = i % 2 ? "#8c3f34" : "#a34a38";
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x + wdt * 0.4, y - 26 - t * 120);
+      ctx.lineTo(x + wdt, y); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(255,190,140,.35)";
+      ctx.fillRect(x + wdt * 0.36, y - 24 - t * 118, wdt * 0.1, 5 + t * 14);
+    }
+  }
+}
+
+function drawRings() {
+  const horizon = H * 0.58;
+  const sorted = [...rings].filter(r => !r.done && r.z < 1.05)
+    .sort((a, b) => b.z - a.z).slice(0, 4);
+  for (const ring of sorted) {
+    const scale = Math.max(0, 1 - ring.z);
+    const x = W / 2 + (ring.x - plane.x * 0.55) * W * 0.34 * (0.25 + scale);
+    const y = horizon - 60 - ring.y * 150 * (0.3 + scale) + scale * 90;
+    const r = 10 + scale * scale * 82;
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 4 + scale * 9;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,243,207,.85)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, r * 0.82, 0, 7); ctx.stroke();
+  }
+}
+
+function runway() {
+  // lit strip dead ahead once the rings are done (win screen)
+  const cx = W / 2, top = H * 0.6, bot = H * 0.97;
+  ctx.fillStyle = "#3c3f4a";
+  ctx.beginPath();
+  ctx.moveTo(cx - 26, top); ctx.lineTo(cx + 26, top);
+  ctx.lineTo(cx + 150, bot); ctx.lineTo(cx - 150, bot);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#fff3cf"; ctx.lineWidth = 4; ctx.setLineDash([16, 14]);
+  ctx.beginPath(); ctx.moveTo(cx, top); ctx.lineTo(cx, bot); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#ffd166";
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5, y = top + t * (bot - top), spread = 30 + t * 122;
+    ctx.beginPath(); ctx.arc(cx - spread, y, 3 + t * 4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + spread, y, 3 + t * 4, 0, 7); ctx.fill();
+  }
+}
+
+function drawPlane() {
+  const x = W / 2 + plane.x * W * 0.3;
+  const y = H * 0.72 - plane.y * 120 + Math.sin(frame * 0.08) * 3;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(plane.bank);
+  // tail fin and rear fuselage, chase view
+  ctx.fillStyle = "#264653";
+  ctx.beginPath();
+  ctx.moveTo(-6, -6); ctx.lineTo(0, -52); ctx.lineTo(8, -6);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#e76f51";
+  ctx.fillRect(-34, -14, 68, 10);            // tailplane
+  // main wing with lit tips
+  ctx.fillStyle = "#2a9d8f";
+  ctx.beginPath();
+  ctx.moveTo(-128, 16); ctx.lineTo(-30, -2); ctx.lineTo(30, -2);
+  ctx.lineTo(128, 16); ctx.lineTo(112, 28); ctx.lineTo(-112, 28);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#ffd166";
+  ctx.beginPath(); ctx.arc(-124, 18, 6, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(124, 18, 6, 0, 7); ctx.fill();
+  // fuselage, canopy, spinning prop blur
+  ctx.fillStyle = "#f4f1de";
+  ctx.beginPath(); ctx.ellipse(0, 4, 24, 34, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = "#35507a";
+  ctx.beginPath(); ctx.ellipse(0, -12, 13, 17, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.35)";
+  ctx.beginPath(); ctx.ellipse(-4, -18, 5, 9, -0.4, 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(38,70,83,.55)"; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(0, -34, 30, frame * 0.9, frame * 0.9 + 2.4); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, -34, 30, frame * 0.9 + 3.1, frame * 0.9 + 5.5); ctx.stroke();
+  ctx.restore();
+}
+
+function gauge(x, label, value, unit) {
+  ctx.fillStyle = "rgba(26,15,20,.62)";
+  ctx.beginPath(); ctx.roundRect(x, 18, 148, 64, 10); ctx.fill();
+  ctx.strokeStyle = "rgba(255,209,102,.8)"; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = "#ffd166"; ctx.font = "bold 13px system-ui";
+  ctx.fillText(label, x + 14, 40);
+  ctx.fillStyle = "#fff8e7"; ctx.font = "bold 27px system-ui";
+  ctx.fillText(value, x + 14, 72);
+  ctx.font = "13px system-ui"; ctx.fillStyle = "#f7c59f";
+  ctx.fillText(unit, x + 96, 72);
+}
+
+function hud() {
+  gauge(18, "ALTITUDE", String(Math.round(plane.alt)), "ft");
+  gauge(180, "SPEED", String(Math.round(plane.speed)), "kt");
+  gauge(342, "HEADING", String(Math.round(plane.heading)).padStart(3, "0"), "deg");
+  gauge(W - 166, "RINGS", taken + " / 8", Math.ceil(timeLeft) + "s");
+  if (flash) {
+    ctx.fillStyle = "rgba(26,15,20,.55)";
+    ctx.beginPath(); ctx.roundRect(W / 2 - 170, H - 58, 340, 38, 9); ctx.fill();
+    ctx.fillStyle = "#fff3cf"; ctx.font = "bold 19px system-ui";
+    ctx.textAlign = "center"; ctx.fillText(flash, W / 2, H - 33);
+    ctx.textAlign = "left";
+  }
+}
+
+function banner(title, lines) {
+  ctx.fillStyle = "rgba(26,15,20,.45)"; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff3cf"; ctx.font = "bold 64px system-ui";
+  ctx.fillText(title, W / 2, H * 0.34);
+  ctx.font = "21px system-ui"; ctx.fillStyle = "#ffe8c9";
+  lines.forEach((line, i) => ctx.fillText(line, W / 2, H * 0.34 + 48 + i * 32));
+  ctx.textAlign = "left";
+}
+
+function draw() {
+  sky(); terrain();
+  if (mode === "win") runway(); else drawRings();
+  drawPlane(); hud();
+  if (mode === "title") banner("Canyon Dawn Patrol", [
+    "Thread eight gold rings over the canyon river at dawn.",
+    "Arrows or mouse steer · W/S throttle · Space to fly",
+  ]);
+  if (mode === "win") banner("On final, nicely done", [
+    "All eight rings threaded. The runway lights are yours.",
+    "Space or click to fly again",
+  ]);
+  if (mode === "lose") banner("Out of light", [
+    "The dawn window closed with " + taken + " of 8 rings.",
+    "Space or click to try again",
+  ]);
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  step(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
